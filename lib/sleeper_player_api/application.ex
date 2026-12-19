@@ -21,6 +21,8 @@ defmodule SleeperPlayerApi.Application do
       # Start the market-value cache (owns its ETS table)
       SleeperPlayerApi.Intel.MarketValuesCache,
       SleeperPlayerApi.Intel.LeagueSnapshotCache,
+      # The finished /api/legacy/players response (owns its ETS table)
+      SleeperPlayerApiWeb.LegacyPlayersCache,
       # Start the Endpoint (http/https)
       {SiteEncrypt.Phoenix, SleeperPlayerApiWeb.Endpoint},
       # Start Quantum scheduler
