@@ -31,6 +31,94 @@ defmodule SleeperPlayerApiWeb.PlayerControllerTest do
     end
   end
 
+  describe "legacy" do
+    alias SleeperPlayerApiWeb.LegacyPlayersCache
+
+    # The cache outlives a test's sandboxed database, so each test starts
+    # without one and cannot see a body another test built.
+    setup do
+      LegacyPlayersCache.clear()
+      on_exit(&LegacyPlayersCache.clear/0)
+    end
+
+    test "maps every active player by player id", %{conn: conn} do
+      player = SleeperPlayerApi.SleeperFixtures.player_fixture()
+      SleeperPlayerApi.SleeperFixtures.player_fixture(%{active: false})
+
+      body = conn |> get(~p"/api/legacy/players") |> json_response(200)
+
+      assert Map.keys(body) == [player.player_id]
+      assert %{"full_name" => "some full_name"} = body[player.player_id]
+    end
+
+    # The cache must change where the body comes from and nothing else: the
+    # frontend parses this exactly as it parsed the per-request render.
+    test "serves the same body the per-request render produced", %{conn: conn} do
+      SleeperPlayerApi.SleeperFixtures.player_fixture()
+
+      rendered =
+        SleeperPlayerApiWeb.PlayerJSON.legacy(%{
+          players: SleeperPlayerApi.Sleeper.list_active_players()
+        })
+
+      assert conn |> get(~p"/api/legacy/players") |> json_response(200) ==
+               rendered |> Jason.encode!() |> Jason.decode!()
+    end
+
+    test "sends gzip to a client that accepts it, already compressed", %{conn: conn} do
+      SleeperPlayerApi.SleeperFixtures.player_fixture()
+
+      conn =
+        conn
+        |> put_req_header("accept-encoding", "gzip, deflate, br")
+        |> get(~p"/api/legacy/players")
+
+      assert get_resp_header(conn, "content-encoding") == ["gzip"]
+      assert conn.status == 200
+      assert %{} = conn.resp_body |> :zlib.gunzip() |> Jason.decode!()
+    end
+
+    test "sends plain JSON to a client that refuses gzip", %{conn: conn} do
+      conn =
+        conn
+        |> put_req_header("accept-encoding", "gzip;q=0, identity")
+        |> get(~p"/api/legacy/players")
+
+      assert get_resp_header(conn, "content-encoding") == []
+      assert json_response(conn, 200) == %{}
+    end
+
+    test "answers a matching If-None-Match with 304 and no body", %{conn: conn} do
+      SleeperPlayerApi.SleeperFixtures.player_fixture()
+
+      [etag] = conn |> get(~p"/api/legacy/players") |> get_resp_header("etag")
+
+      conn = build_conn() |> put_req_header("if-none-match", etag) |> get(~p"/api/legacy/players")
+
+      assert conn.status == 304
+      assert conn.resp_body == ""
+      assert get_resp_header(conn, "etag") == [etag]
+    end
+
+    # Cached means the second request does not see a player added after the
+    # first - until the nightly dump refreshes it, which is the point.
+    test "keeps serving the cached body until it is refreshed", %{conn: conn} do
+      first = SleeperPlayerApi.SleeperFixtures.player_fixture()
+      assert legacy_ids(conn) == [first.player_id]
+
+      second = SleeperPlayerApi.SleeperFixtures.player_fixture()
+      assert legacy_ids(build_conn()) == [first.player_id]
+
+      LegacyPlayersCache.refresh()
+
+      assert legacy_ids(build_conn()) == Enum.sort([first.player_id, second.player_id])
+    end
+  end
+
+  defp legacy_ids(conn) do
+    conn |> get(~p"/api/legacy/players") |> json_response(200) |> Map.keys() |> Enum.sort()
+  end
+
   #  @create_attrs %{
   #    active: true,
   #    age: 42,

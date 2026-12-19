@@ -18,6 +18,16 @@ defmodule SleeperPlayerApi.Tasks.GetSleeperPlayerData do
     |> Enum.each(&add_or_update_player_in_repo/1)
 
     Logger.info("Sleeper Player Update Complete")
+
+    # Rebuild the app's player database response now, while nobody is
+    # waiting on it, so the morning's first open is fast and already current.
+    # A failure here must not fail the dump - the next request builds it.
+    try do
+      SleeperPlayerApiWeb.LegacyPlayersCache.refresh()
+    rescue
+      error ->
+        Logger.error("Could not rebuild the legacy players response: #{Exception.message(error)}")
+    end
   end
 
   def add_or_update_player_in_repo(player_data) do
