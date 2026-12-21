@@ -56,24 +56,22 @@ defmodule SleeperPlayerApi.Tasks.RefreshKtcValuesTest do
   end
 
   defp stub_rankings(bypass, players) do
-    Bypass.stub(bypass, "GET", "/dynasty-rankings", fn conn ->
+    Bypass.stub(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
       Plug.Conn.resp(
         conn,
         200,
-        "<script type=\"application/json\" id=\"ktc-players\">#{Jason.encode!(players)}</script>" <>
-          "<script>var playersArray = JSON.parse(document.getElementById('ktc-players').textContent);</script>"
+        Jason.encode!(players)
       )
     end)
   end
 
   test "one fetch writes values, history and picks", %{bypass: bypass} do
     # `expect_once` is the point: players and picks come from the same request.
-    Bypass.expect_once(bypass, "GET", "/dynasty-rankings", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
       Plug.Conn.resp(
         conn,
         200,
-        "<script type=\"application/json\" id=\"ktc-players\">#{Jason.encode!(@players)}</script>" <>
-          "<script>var playersArray = JSON.parse(document.getElementById('ktc-players').textContent);</script>"
+        Jason.encode!(@players)
       )
     end)
 
@@ -261,7 +259,7 @@ defmodule SleeperPlayerApi.Tasks.RefreshKtcValuesTest do
       stub_rankings(bypass, @players)
       assert {:ok, _} = RefreshKtcValues.refresh()
 
-      Bypass.stub(bypass, "GET", "/dynasty-rankings", fn conn ->
+      Bypass.stub(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
         Plug.Conn.resp(conn, 503, "boom")
       end)
 
@@ -282,7 +280,7 @@ defmodule SleeperPlayerApi.Tasks.RefreshKtcValuesTest do
   end
 
   test "a failed fetch writes nothing at all", %{bypass: bypass} do
-    Bypass.expect_once(bypass, "GET", "/dynasty-rankings", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
       Plug.Conn.resp(conn, 503, "boom")
     end)
 

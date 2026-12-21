@@ -12,40 +12,41 @@ defmodule SleeperPlayerApi.Client.KeepTradeCut do
   to say so. Without that permission this module should not exist, and the
   reasoning in §2 stands for anyone else reading it.
 
-  There is no KTC API — the values are embedded in the HTML of
-  `/dynasty-rankings` as `var playersArray = [...]`, so this client fetches a
-  page and pulls one JSON literal out of it. That is a more brittle contract
-  than an API, which is why `{:error, :players_array_not_found}` is a
-  first-class outcome rather than a crash: a markup change should fail the
-  refresh loudly and leave the last good values in place, per
-  `RefreshPlayerValues`' existing "nothing is upserted on a failed fetch"
-  contract.
+  There is no documented KTC API. Until 2026-11-23 the values were embedded in
+  the HTML of `/dynasty-rankings`; since then that page ships an empty array
+  and its script loads the players from `/dynasty-rankings/player-pool`, which
+  is plain JSON in the same per-player shape. That is what this fetches.
+
+  The endpoint is listed in KTC's robots.txt and answers 403 to a client that
+  does not look like a browser on their rankings page. Ryan confirmed on
+  2026-12-21 that his permission covers hourly requests to it, and that KTC
+  said to have the job identify as a browser: hence `@browser_headers`.
+
+  It can change again without notice, so an unexpected body is a first-class
+  error rather than a crash: the refresh fails loudly and leaves the last
+  good values in place, per `RefreshPlayerValues`' existing "nothing is
+  upserted on a failed fetch" contract.
   """
 
   use HTTPoison.Base
 
   @keep_trade_cut_url "https://keeptradecut.com"
 
-  # Where each variable's data lives. Since 2026-09-08 KTC no longer writes
-  # the JSON into the script itself: the page carries it in a
-  # `<script type="application/json" id="...">` block and the script reads it
-  # back with `JSON.parse(document.getElementById(id).textContent)`. The
-  # hourly refresh failed with `:players_array_not_found` for 16 days before
-  # anyone noticed, because nothing but a log line said so.
+  # Both are needed: either one missing is a 403 (checked 2026-12-21).
+  @browser_headers [
+    {"User-Agent",
+     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " <>
+       "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"},
+    {"Referer", "https://keeptradecut.com/dynasty-rankings"}
+  ]
+
+  # Where a player page keeps each variant's history: since 2026-09-08 in a
+  # `<script type="application/json" id="...">` block. The older inline
+  # literal is still read as a fallback.
   @json_blocks %{
-    "playersArray" => "ktc-players",
     "playerOneQB" => "pd-oneqb",
     "playerSuperflex" => "pd-superflex"
   }
-
-  # The pre-2026-09-08 shape, kept as a fallback: a site that has changed its
-  # markup once may well change it back, and reading both costs nothing.
-  #
-  # `.*?` is non-greedy and `s` makes `.` match newlines: the literal is one
-  # ~1.2MB line in practice, but anchoring on the first `];` rather than the
-  # last is what keeps this from swallowing the rest of the document if the
-  # page ever carries a second array after it.
-  @players_array ~r/var playersArray\s*=\s*(\[.*?\]);/s
 
   def process_request_url(url), do: base_url() <> url
 
@@ -56,25 +57,22 @@ defmodule SleeperPlayerApi.Client.KeepTradeCut do
   def process_response_body(body), do: body
 
   @doc """
-  `GET /dynasty-rankings`, returning the decoded `playersArray`.
+  `GET /dynasty-rankings/player-pool`: every ranked player and rookie pick.
 
   Returns:
 
     * `{:ok, players}` — a list of player maps, each carrying `oneQBValues`
       and `superflexValues`
     * `{:error, {:http_error, status}}` on any non-2xx
-    * `{:error, :players_array_not_found}` when the page carries neither the
-      `ktc-players` JSON block nor the older inline `var playersArray` (a site
-      redesign, or an error page served with a 200)
-    * `{:error, {:invalid_json, :players_array}}` when it is there but does
-      not decode
+    * `{:error, {:invalid_json, :player_pool}}` when the body is not a JSON
+      list (a redesign, or an error page served with a 200)
     * `{:error, {:transport_error, reason}}` on a connection failure
   """
   @spec get_rankings() :: {:ok, [map]} | {:error, term}
   def get_rankings do
-    case get("/dynasty-rankings", [], recv_timeout: 30_000) do
+    case get("/dynasty-rankings/player-pool", @browser_headers, recv_timeout: 30_000) do
       {:ok, %HTTPoison.Response{status_code: status, body: body}} when status in 200..299 ->
-        extract_players(body)
+        decode_players(body)
 
       {:ok, %HTTPoison.Response{status_code: status}} ->
         {:error, {:http_error, status}}
@@ -97,7 +95,7 @@ defmodule SleeperPlayerApi.Client.KeepTradeCut do
   Each page is ~3.5MB, because it re-embeds the full rankings array
   alongside the one player's history. That is why this belongs to a one-shot
   paced backfill and never to the hourly refresh: the whole board costs one
-  1.3MB request through `get_rankings/0`, and the whole board's *history*
+  2.4MB request through `get_rankings/0`, and the whole board's *history*
   costs ~465 requests and ~1.6GB.
 
   A variant that is missing or does not decode comes back absent from the map
@@ -152,18 +150,10 @@ defmodule SleeperPlayerApi.Client.KeepTradeCut do
     Regex.run(~r/<script\b[^>]*\bid="#{id}"[^>]*>(.*?)<\/script>/s, body, capture: :all_but_first)
   end
 
-  defp extract_players(body) do
-    case json_block(body, "playersArray") ||
-           Regex.run(@players_array, body, capture: :all_but_first) do
-      [json] ->
-        case Jason.decode(json) do
-          {:ok, players} when is_list(players) -> {:ok, players}
-          {:ok, _not_a_list} -> {:error, {:invalid_json, :players_array}}
-          {:error, _reason} -> {:error, {:invalid_json, :players_array}}
-        end
-
-      nil ->
-        {:error, :players_array_not_found}
+  defp decode_players(body) do
+    case Jason.decode(body) do
+      {:ok, players} when is_list(players) -> {:ok, players}
+      _ -> {:error, {:invalid_json, :player_pool}}
     end
   end
 end

@@ -4,7 +4,7 @@ defmodule SleeperPlayerApi.Intel.PlayerValueSources.KeepTradeCut do
   KeepTradeCut.
 
   All shaping lives here; `SleeperPlayerApi.Client.KeepTradeCut` only knows
-  how to fetch the page and pull the array out of it — the same split as
+  how to fetch the list — the same split as
   `PlayerValueSources.FantasyCalc` vs `Client.FantasyCalc`.
 
   **This is an additional source, never a replacement.** FantasyCalc stays
@@ -141,7 +141,7 @@ defmodule SleeperPlayerApi.Intel.PlayerValueSources.KeepTradeCut do
   into value entries.
 
   Split out so `Tasks.RefreshKtcValues` can shape players and picks from one
-  fetch instead of requesting the same 1.3MB page twice.
+  fetch instead of requesting the same 2.4MB twice.
   """
   @spec shape_players([map], map, DateTime.t()) :: {:ok, [map]} | {:error, :no_joinable_players}
   def shape_players(players, crosswalk, now) do

@@ -140,32 +140,9 @@ defmodule SleeperPlayerApi.Intel.PlayerValueSources.KeepTradeCutTest do
     {:ok, bypass: bypass}
   end
 
-  # The shape KTC has served since 2026-09-08: the data in a JSON script
-  # block, read back by an inline script that no longer contains it.
-  defp page(players) do
-    """
-    <html><body>
-    <script type="application/json" id="ktc-players">#{Jason.encode!(players)}</script>
-    <script>
-    var somethingElse = [1,2,3];
-    var playersArray = JSON.parse(document.getElementById('ktc-players').textContent);
-    </script></body></html>
-    """
-  end
-
-  # The shape before 2026-09-08, still read as a fallback.
-  defp legacy_page(players) do
-    """
-    <html><body><script>
-    var somethingElse = [1,2,3];
-    var playersArray = #{Jason.encode!(players)};
-    </script></body></html>
-    """
-  end
-
   defp stub(bypass, players) do
-    Bypass.stub(bypass, "GET", "/dynasty-rankings", fn conn ->
-      Plug.Conn.resp(conn, 200, page(players))
+    Bypass.stub(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
+      Plug.Conn.resp(conn, 200, Jason.encode!(players))
     end)
 
     Bypass.stub(bypass, "GET", "/crosswalk.csv", fn conn ->
@@ -308,43 +285,36 @@ defmodule SleeperPlayerApi.Intel.PlayerValueSources.KeepTradeCutTest do
     assert {:error, :no_joinable_players} = KeepTradeCut.fetch_values()
   end
 
-  test "still reads the older inline playersArray", %{bypass: bypass} do
-    Bypass.stub(bypass, "GET", "/dynasty-rankings", fn conn ->
-      Plug.Conn.resp(conn, 200, legacy_page(@players))
-    end)
+  # KTC answers 403 without either header, which would show up in the app as
+  # values quietly going stale - so losing one must fail here instead.
+  test "asks as a browser on KTC's rankings page", %{bypass: bypass} do
+    stub(bypass, @players)
 
-    Bypass.stub(bypass, "GET", "/crosswalk.csv", fn conn ->
-      Plug.Conn.resp(conn, 200, @crosswalk)
+    Bypass.expect_once(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
+      assert [agent] = Plug.Conn.get_req_header(conn, "user-agent")
+      assert agent =~ "Mozilla/5.0"
+
+      assert Plug.Conn.get_req_header(conn, "referer") ==
+               ["https://keeptradecut.com/dynasty-rankings"]
+
+      Plug.Conn.resp(conn, 200, Jason.encode!(@players))
     end)
 
     assert {:ok, [_ | _]} = KeepTradeCut.fetch_values()
   end
 
-  test "a page that only references the JSON block, without it, is not found", %{bypass: bypass} do
-    # What a half-rendered or trimmed page would look like: the script that
-    # reads the block is there, the block is not. The inline-literal fallback
-    # must not mistake the JSON.parse call for data.
-    Bypass.expect_once(bypass, "GET", "/dynasty-rankings", fn conn ->
-      Plug.Conn.resp(
-        conn,
-        200,
-        "<script>var playersArray = JSON.parse(document.getElementById('ktc-players').textContent);</script>"
-      )
-    end)
+  test "a body that is not a JSON list is an error rather than an empty list", %{bypass: bypass} do
+    for body <- ["<html><body>redesigned</body></html>", ~s({"players": []})] do
+      Bypass.stub(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
+        Plug.Conn.resp(conn, 200, body)
+      end)
 
-    assert {:error, :players_array_not_found} = KeepTradeCut.fetch_values()
-  end
-
-  test "a page with no playersArray is an error rather than an empty list", %{bypass: bypass} do
-    Bypass.expect_once(bypass, "GET", "/dynasty-rankings", fn conn ->
-      Plug.Conn.resp(conn, 200, "<html><body>redesigned</body></html>")
-    end)
-
-    assert {:error, :players_array_not_found} = KeepTradeCut.fetch_values()
+      assert {:error, {:invalid_json, :player_pool}} = KeepTradeCut.fetch_values()
+    end
   end
 
   test "a non-2xx from KTC propagates and never reaches the crosswalk", %{bypass: bypass} do
-    Bypass.expect_once(bypass, "GET", "/dynasty-rankings", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
       Plug.Conn.resp(conn, 503, "boom")
     end)
 
@@ -352,8 +322,8 @@ defmodule SleeperPlayerApi.Intel.PlayerValueSources.KeepTradeCutTest do
   end
 
   test "a crosswalk failure fails the fetch rather than joining nothing", %{bypass: bypass} do
-    Bypass.expect_once(bypass, "GET", "/dynasty-rankings", fn conn ->
-      Plug.Conn.resp(conn, 200, page(@players))
+    Bypass.expect_once(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
+      Plug.Conn.resp(conn, 200, Jason.encode!(@players))
     end)
 
     Bypass.expect_once(bypass, "GET", "/crosswalk.csv", fn conn ->

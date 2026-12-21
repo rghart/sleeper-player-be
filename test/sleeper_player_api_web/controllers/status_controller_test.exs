@@ -92,11 +92,11 @@ defmodule SleeperPlayerApiWeb.StatusControllerTest do
         }
       ]
 
-      Bypass.stub(bypass, "GET", "/dynasty-rankings", fn conn ->
+      Bypass.stub(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
         Plug.Conn.resp(
           conn,
           200,
-          "<script type=\"application/json\" id=\"ktc-players\">#{Jason.encode!(players)}</script>"
+          Jason.encode!(players)
         )
       end)
 
