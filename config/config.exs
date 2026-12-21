@@ -229,7 +229,7 @@ config :sleeper_player_api, SleeperPlayerApi.Scheduler,
     #
     # Hourly rather than nightly because KTC is continuously crowdsourced:
     # measured 2026-08-12, 7 of 500 values moved between two fetches roughly
-    # two minutes apart. One 1.3MB page per run.
+    # two minutes apart. One 2.4MB request per run.
     #
     # At :15 so it never lands on the same minute as the nightly sweeps at
     # :00 and :30, which would have it contending with them four times a

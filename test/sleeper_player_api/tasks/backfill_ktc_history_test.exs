@@ -32,11 +32,11 @@ defmodule SleeperPlayerApi.Tasks.BackfillKtcHistoryTest do
       MarketValuesCache.clear()
     end)
 
-    Bypass.stub(bypass, "GET", "/dynasty-rankings", fn conn ->
+    Bypass.stub(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
       Plug.Conn.resp(
         conn,
         200,
-        "<script>var playersArray = #{Jason.encode!(@players)};\n</script>"
+        Jason.encode!(@players)
       )
     end)
 
@@ -197,7 +197,7 @@ defmodule SleeperPlayerApi.Tasks.BackfillKtcHistoryTest do
   end
 
   test "a failed rankings fetch aborts before any player page", %{bypass: bypass} do
-    Bypass.expect_once(bypass, "GET", "/dynasty-rankings", fn conn ->
+    Bypass.expect_once(bypass, "GET", "/dynasty-rankings/player-pool", fn conn ->
       Plug.Conn.resp(conn, 503, "boom")
     end)
 
