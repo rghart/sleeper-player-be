@@ -21,6 +21,10 @@ config :sleeper_player_api, SleeperPlayerApiWeb.Endpoint,
   secret_key_base: "gBiZH1yu66CN0Xi010oZMYuRVQhpUExQHxrlie/mnbvdQ/4ZbNxG1zXFlWedmdSg",
   server: false
 
+# Built at startup in production; in test the database is a sandbox that no
+# test owns yet at that point.
+config :sleeper_player_api, SleeperPlayerApiWeb.LegacyPlayersCache, warm_on_start: false
+
 # In test we don't send emails.
 config :sleeper_player_api, SleeperPlayerApi.Mailer, adapter: Swoosh.Adapters.Test
 

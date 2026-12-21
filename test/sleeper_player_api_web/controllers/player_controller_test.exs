@@ -125,6 +125,43 @@ defmodule SleeperPlayerApiWeb.PlayerControllerTest do
 
       assert legacy_ids(build_conn()) == Enum.sort([first.player_id, second.player_id])
     end
+
+    # The rebuild takes seconds in production, so an expired list is handed
+    # over as it is and replaced behind the request that noticed.
+    test "serves an expired body straight away and refreshes it in the background" do
+      config = Application.get_env(:sleeper_player_api, LegacyPlayersCache)
+      on_exit(fn -> Application.put_env(:sleeper_player_api, LegacyPlayersCache, config) end)
+      first = SleeperPlayerApi.SleeperFixtures.player_fixture()
+
+      Application.put_env(:sleeper_player_api, LegacyPlayersCache, ttl_ms: 0)
+      LegacyPlayersCache.refresh()
+      Application.put_env(:sleeper_player_api, LegacyPlayersCache, config)
+      second = SleeperPlayerApi.SleeperFixtures.player_fixture()
+
+      assert legacy_ids(build_conn()) == [first.player_id]
+
+      # Returns once the cache has worked through the refresh it was sent.
+      :sys.get_state(LegacyPlayersCache)
+      assert legacy_ids(build_conn()) == Enum.sort([first.player_id, second.player_id])
+    end
+
+    test "is built before the cache finishes starting" do
+      config = Application.get_env(:sleeper_player_api, LegacyPlayersCache)
+      player = SleeperPlayerApi.SleeperFixtures.player_fixture()
+
+      :ok = Supervisor.terminate_child(SleeperPlayerApi.Supervisor, LegacyPlayersCache)
+      Application.put_env(:sleeper_player_api, LegacyPlayersCache, warm_on_start: true)
+
+      on_exit(fn ->
+        Application.put_env(:sleeper_player_api, LegacyPlayersCache, config)
+        Supervisor.restart_child(SleeperPlayerApi.Supervisor, LegacyPlayersCache)
+      end)
+
+      {:ok, _} = Supervisor.restart_child(SleeperPlayerApi.Supervisor, LegacyPlayersCache)
+
+      assert [{_, %{json: json}, _}] = :ets.tab2list(LegacyPlayersCache)
+      assert json |> Jason.decode!() |> Map.keys() == [player.player_id]
+    end
   end
 
   defp legacy_ids(conn) do
