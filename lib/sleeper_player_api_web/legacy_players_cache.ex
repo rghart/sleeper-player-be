@@ -22,10 +22,16 @@ defmodule SleeperPlayerApiWeb.LegacyPlayersCache do
 
     * the nightly dump calls `refresh/0` when it finishes, so the morning's
       first request is already fast and already current;
-    * a miss (after a deploy or restart) builds it in the request that asked,
-      which is exactly what every request used to do;
+    * it is built once at startup, before the endpoint accepts requests, so a
+      deploy does not hand the slow build to the next person to open the app;
     * entries expire after a few hours regardless, so a manual database edit
-      cannot go unnoticed for longer than that.
+      cannot go unnoticed for longer than that. An expired entry is still
+      served, and rebuilt in the background: the build took 13 seconds on
+      production (2026-12-21), and nobody should wait that out for a list
+      that has almost certainly not changed.
+
+  Only a request that finds nothing at all (the startup build failed) builds
+  it itself.
 
   Same shape as `Intel.MarketValuesCache`: an ETS table owned by a process
   that exists only to keep it alive, read directly by callers.
@@ -54,14 +60,21 @@ defmodule SleeperPlayerApiWeb.LegacyPlayersCache do
   end
 
   @doc """
-  The cached response, building and storing it first if there is none (or it
-  has expired).
+  The cached response. An expired one is returned as it is and refreshed
+  behind the request; only having none at all makes the caller wait.
   """
   @spec fetch() :: entry
   def fetch do
     case lookup() do
-      {:ok, entry} -> entry
-      :miss -> refresh()
+      {:ok, entry} ->
+        entry
+
+      {:expired, entry} ->
+        GenServer.cast(__MODULE__, :refresh_if_expired)
+        entry
+
+      :miss ->
+        refresh()
     end
   end
 
@@ -101,7 +114,7 @@ defmodule SleeperPlayerApiWeb.LegacyPlayersCache do
   defp lookup do
     case :ets.lookup(@table, @key) do
       [{@key, entry, expires_at}] ->
-        if now_ms() < expires_at, do: {:ok, entry}, else: :miss
+        if now_ms() < expires_at, do: {:ok, entry}, else: {:expired, entry}
 
       [] ->
         :miss
@@ -134,12 +147,38 @@ defmodule SleeperPlayerApiWeb.LegacyPlayersCache do
     # `:public` because the writers are request processes and the nightly
     # task, not this one.
     :ets.new(@table, [:set, :public, :named_table, read_concurrency: true])
+
+    # In `init`, not after it: the supervisor starts the endpoint next, so
+    # holding it here is what keeps the first request from finding nothing.
+    if config(:warm_on_start, true), do: try_refresh()
+
     {:ok, opts}
   end
 
-  defp ttl_ms do
-    Application.get_env(:sleeper_player_api, __MODULE__, [])
-    |> Keyword.get(:ttl_ms, @default_ttl_ms)
+  # Checked again here because every request that saw the expired entry sent
+  # one of these; the first refreshes and the rest find it fresh.
+  @impl true
+  def handle_cast(:refresh_if_expired, state) do
+    if match?({:expired, _}, lookup()), do: try_refresh()
+    {:noreply, state}
+  end
+
+  # A failed build must take neither this process (and the table with it) nor
+  # startup down: the entry already there, or the next request, covers it.
+  defp try_refresh do
+    refresh()
+  rescue
+    error ->
+      Logger.error("Could not build the legacy players response: #{Exception.message(error)}")
+  catch
+    :exit, reason ->
+      Logger.error("Could not build the legacy players response: #{inspect(reason)}")
+  end
+
+  defp ttl_ms, do: config(:ttl_ms, @default_ttl_ms)
+
+  defp config(key, default) do
+    Application.get_env(:sleeper_player_api, __MODULE__, []) |> Keyword.get(key, default)
   end
 
   defp now_ms, do: System.monotonic_time(:millisecond)
