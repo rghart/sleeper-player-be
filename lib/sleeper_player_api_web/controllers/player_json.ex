@@ -1,6 +1,8 @@
 defmodule SleeperPlayerApiWeb.PlayerJSON do
   alias SleeperPlayerApi.Sleeper.Player
 
+  @not_in_legacy [:id, :active, :first_name, :last_name, :search_full_name, :status]
+
   @doc """
   Renders a list of players.
   """
@@ -16,10 +18,16 @@ defmodule SleeperPlayerApiWeb.PlayerJSON do
   end
 
   @doc """
-  Renders a map of active players.
+  Renders a map of active players: the app's player database, and the biggest
+  download it makes on opening.
+
+  Leaves out the fields the app never reads, which were a third of the
+  compressed response. `search_first_name` and `search_last_name` stay: the app
+  matches pasted rank lists on them. `/api/v1/players/active` still has every
+  field.
   """
   def legacy(%{players: players}) do
-    Map.new(players, fn p -> {p.player_id, data(p)} end)
+    Map.new(players, fn p -> {p.player_id, p |> data() |> Map.drop(@not_in_legacy)} end)
   end
 
   @doc """

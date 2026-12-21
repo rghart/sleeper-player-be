@@ -51,6 +51,18 @@ defmodule SleeperPlayerApiWeb.PlayerControllerTest do
       assert %{"full_name" => "some full_name"} = body[player.player_id]
     end
 
+    # Exactly what the app reads. A field missing here breaks a screen; one
+    # added here is downloaded for ~9,400 players on every first open.
+    test "carries the fields the app reads and no others", %{conn: conn} do
+      player = SleeperPlayerApi.SleeperFixtures.player_fixture()
+
+      body = conn |> get(~p"/api/legacy/players") |> json_response(200)
+
+      assert body[player.player_id] |> Map.keys() |> Enum.sort() ==
+               ~w(age fantasy_positions full_name injury_body_part injury_status player_id
+                  position search_first_name search_last_name search_rank team years_exp)
+    end
+
     # The cache must change where the body comes from and nothing else: the
     # frontend parses this exactly as it parsed the per-request render.
     test "serves the same body the per-request render produced", %{conn: conn} do
