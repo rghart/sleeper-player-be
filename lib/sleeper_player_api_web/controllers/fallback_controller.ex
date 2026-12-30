@@ -126,6 +126,15 @@ defmodule SleeperPlayerApiWeb.FallbackController do
     })
   end
 
+  # `LeagueSignalController`: no weekly usage is stored and none could be
+  # fetched. Unavailable for the same reason as above: the nightly job fixes it.
+  def call(conn, {:error, :no_usage}) do
+    conn
+    |> put_status(:service_unavailable)
+    |> put_view(json: SleeperPlayerApiWeb.ErrorJSON)
+    |> Phoenix.Controller.json(%{errors: %{detail: "no weekly usage is stored yet"}})
+  end
+
   def call(conn, {:error, {:upstream_shape, path}}) do
     conn
     |> put_status(:bad_gateway)

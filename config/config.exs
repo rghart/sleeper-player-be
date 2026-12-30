@@ -157,6 +157,30 @@ config :sleeper_player_api, SleeperPlayerApi.Intel.SellSignals,
   min_value: 2500,
   buyer_max_z: -0.25
 
+# Usage signals (docs/dynasty-engine.md, M6): points a game against what the
+# workload was worth over the last `window` games. `gap` is how far apart they
+# must be to flag, and `min_workload` how much volume a buy (or scoring a
+# sell) needs first. A 0.10 change in snap share marks a role as changing.
+#
+# `tested` is what happened in each flagged player's next four games, seasons
+# 2020-2026, PPR, running backs, receivers and tight ends. `peers` is what
+# players with the same recent points but no gap scored, and `rate` how often
+# the flag was right. Measured 2026-12-30 with
+# priv/calibration/usage_backtest.py; re-measure if a rule above changes.
+# Quarterbacks, tested apart: 74% of 232 buys rose and 83% of 173 sells fell.
+config :sleeper_player_api, SleeperPlayerApi.Intel.UsageSignals,
+  window: 4,
+  min_games: 3,
+  max_weeks_since: 2,
+  gap: %{"QB" => 4.0, "RB" => 3.0, "WR" => 3.0, "TE" => 3.0},
+  min_workload: %{"QB" => 14.0, "RB" => 9.0, "WR" => 9.0, "TE" => 9.0},
+  role_change: 0.10,
+  tested: %{
+    seasons: "2020-2026",
+    buy: %{flags: 966, before: 9.9, after: 11.6, peers: 9.7, rate: 0.61},
+    sell: %{flags: 1588, before: 17.5, after: 13.2, peers: 14.6, rate: 0.82}
+  }
+
 # Market draft corpus for ADP from real drafts (docs/dynasty-engine.md, M3).
 # Sized 2026-10-01 against the VM: 949MB RAM (~330MB free), 13GB disk free.
 # 1,500 calls is ~5 minutes at the 300/min limiter; at 150 complete drafts
@@ -294,6 +318,16 @@ config :sleeper_player_api, SleeperPlayerApi.Scheduler,
       name: :crawl_market_drafts,
       schedule: "15 10 * * *",
       task: {SleeperPlayerApi.Tasks.CrawlMarketDrafts, :run, []},
+      overlap: false
+    ],
+
+    # 6:00am Central - the season's weekly usage from nflverse, which
+    # rebuilds its files overnight after each game day. Two downloads, 6.5MB.
+    # After the market crawl, so the two never hold memory at the same time.
+    [
+      name: :refresh_weekly_usage,
+      schedule: "0 11 * * *",
+      task: {SleeperPlayerApi.Tasks.RefreshWeeklyUsage, :refresh, []},
       overlap: false
     ]
   ]

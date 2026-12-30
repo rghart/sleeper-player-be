@@ -83,6 +83,26 @@ defmodule SleeperPlayerApi.Intel.PlayerIdCrosswalk do
     end
   end
 
+  @doc """
+  The two ids nflverse's files are keyed on, each to a Sleeper id:
+  `%{gsis: map, pfr: map}`. `gsis_id` is the NFL's own and `pfr_id` is Pro
+  Football Reference's, which only the snap counts use.
+
+  Not cached: one nightly job reads it, and 24,000 pairs held all day for that
+  is memory the VM does not have to spare.
+
+  Measured 2026-12-30: every one of the 2026 season's 300-odd players with 50
+  or more expected points joined, and 99% of all 586.
+  """
+  @spec nflverse_ids() ::
+          {:ok, %{gsis: %{String.t() => String.t()}, pfr: %{String.t() => String.t()}}}
+          | {:error, term}
+  def nflverse_ids do
+    with {:ok, csv} <- fetch() do
+      {:ok, %{gsis: parse(csv, "gsis_id"), pfr: parse(csv, "pfr_id")}}
+    end
+  end
+
   defp fetch do
     case HTTPoison.get(crosswalk_url(), [], recv_timeout: 30_000, follow_redirect: true) do
       {:ok, %HTTPoison.Response{status_code: status, body: body}} when status in 200..299 ->
@@ -116,28 +136,46 @@ defmodule SleeperPlayerApi.Intel.PlayerIdCrosswalk do
   also what catches the `NA` this file uses for "no id".
   """
   @spec parse(String.t()) :: %{String.t() => String.t()}
-  def parse(csv) do
+  def parse(csv), do: parse(csv, "mfl_id")
+
+  @doc """
+  `parse/1` for any id column of the file: `%{id => sleeper_id}`.
+
+  Only an `mfl_id` has to be a number. `gsis_id` (`00-0034857`) and `pfr_id`
+  (`AlleJo02`) are text, so for those the rule is that the field is present
+  and is not `NA`.
+  """
+  @spec parse(String.t(), String.t()) :: %{String.t() => String.t()}
+  def parse(csv, key) do
     [header | rows] = String.split(csv, ~r/\r?\n/, trim: true)
     columns = String.split(header, ",")
+    read_key = if key == "mfl_id", do: &numeric/1, else: &present/1
 
-    with mfl when not is_nil(mfl) <- Enum.find_index(columns, &(&1 == "mfl_id")),
+    with from when not is_nil(from) <- Enum.find_index(columns, &(&1 == key)),
          sleeper when not is_nil(sleeper) <- Enum.find_index(columns, &(&1 == "sleeper_id")) do
       rows
       |> Enum.reduce(%{}, fn row, acc ->
         fields = String.split(row, ",")
 
-        case {numeric(Enum.at(fields, mfl)), numeric(Enum.at(fields, sleeper))} do
+        case {read_key.(Enum.at(fields, from)), numeric(Enum.at(fields, sleeper))} do
           {nil, _} -> acc
           {_, nil} -> acc
-          {mfl_id, sleeper_id} -> Map.put(acc, mfl_id, sleeper_id)
+          {id, sleeper_id} -> Map.put(acc, id, sleeper_id)
         end
       end)
     else
-      # A file with no `mfl_id`/`sleeper_id` header is not a crosswalk. An
+      # A file without both id headers is not a crosswalk. An
       # empty map is the honest answer, and the caller's zero-join guard
       # turns it into a loud failure rather than a quiet no-op.
       nil -> %{}
     end
+  end
+
+  defp present(nil), do: nil
+
+  defp present(field) do
+    trimmed = String.trim(field)
+    if trimmed not in ["", "NA"], do: :binary.copy(trimmed)
   end
 
   # Keeps the string, but only once it is known to be a number — so `NA`,

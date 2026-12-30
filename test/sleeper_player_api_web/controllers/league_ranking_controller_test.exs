@@ -4,7 +4,7 @@ defmodule SleeperPlayerApiWeb.LeagueRankingControllerTest do
   use SleeperPlayerApiWeb.ConnCase, async: false
 
   alias SleeperPlayerApi.Intel
-  alias SleeperPlayerApi.Intel.{LeagueSnapshotCache, MarketValuesCache}
+  alias SleeperPlayerApi.Intel.{LeagueSnapshotCache, MarketValuesCache, WeeklyUsage}
   alias SleeperPlayerApi.Repo
   alias SleeperPlayerApi.Sleeper.{FantasyPositions, Player, Position}
 
@@ -410,8 +410,7 @@ defmodule SleeperPlayerApiWeb.LeagueRankingControllerTest do
                "candidates" => [
                  %{"playerId" => "302", "age" => 28, "cutoff" => 26, "value" => 3000.0}
                ]
-             } =
-               team(body, 3)
+             } = team(body, 3)
     end
 
     test "three endpoints in a row read Sleeper once", %{conn: conn, sleeper: sleeper} do
@@ -429,6 +428,117 @@ defmodule SleeperPlayerApiWeb.LeagueRankingControllerTest do
       assert Agent.get(counter, & &1) == 1
       _ = conn
     end
+  end
+
+  # Four weeks each for team 1's running back (real volume, no points for it),
+  # team 2's receiver (level) and a free agent (points past his volume).
+  defp seed_weeks do
+    rows =
+      for week <- 13..16,
+          {id, position, team, opponent, actual, expected} <- [
+            {"102", "RB", "NYJ", "NE", %{"rec_yd" => 40}, %{"rec_yd" => 120}},
+            {"203", "WR", "DAL", "NYG", %{"rec" => 6}, %{"rec" => 6}},
+            {"999", "WR", "SF", "LAR", %{"rec" => 14}, %{"rec" => 9}}
+          ] do
+        %{
+          season: 2026,
+          week: week,
+          player_id: id,
+          position: position,
+          team: team,
+          opponent: opponent,
+          actual: actual,
+          expected: expected,
+          target_share: 0.2,
+          carry_share: nil,
+          snap_share: 0.7
+        }
+      end
+
+    {:ok, 12} = WeeklyUsage.replace(2026, rows)
+  end
+
+  describe "M6: usage signals" do
+    setup %{sleeper: sleeper, projections: projections} do
+      seed_players()
+      seed_values(["keeptradecut:sf", "fantasycalc"])
+      stub_sleeper(sleeper)
+      stub_projections(projections)
+      :ok
+    end
+
+    test "/signals flags rostered players and free agents, in the league's scoring", %{conn: conn} do
+      seed_weeks()
+      body = conn |> get(~p"/api/v1/leagues/#{@league}/signals") |> json_response(200)
+
+      assert %{"season" => 2026, "week" => 16} = body
+      assert body["rules"]["window"] == 4
+      assert body["tested"]["buy"]["flags"] > 0
+      assert Enum.map(body["sources"], & &1["id"]) == ~w(usage ktc)
+
+      # Best by KTC first; the free agent has no value and comes last.
+      assert Enum.map(body["players"], & &1["playerId"]) == ~w(102 203 999)
+      [buy, level, sell] = body["players"]
+
+      assert %{"flag" => "buy", "driver" => "yards_and_catches", "rosterId" => 1} = buy
+      # 0.1 a yard, from the league's own settings.
+      assert %{"games" => 4, "points" => 4.0, "expected" => 12.0, "gap" => -8.0} = buy["recent"]
+      assert buy["value"] == 9000.0
+      assert List.last(buy["weeks"])["opponent"] == "NE"
+
+      assert %{"flag" => nil, "driver" => nil} = level
+      assert %{"flag" => "sell", "rosterId" => nil, "value" => nil} = sell
+    end
+
+    test "/signals fetches the season itself the first time", %{conn: conn, sleeper: sleeper} do
+      Bypass.stub(sleeper, "GET", "/state/nfl", &Plug.Conn.resp(&1, 200, ~s({"season":"2026"})))
+      serve_nflverse(sleeper, 200)
+
+      body = conn |> get(~p"/api/v1/leagues/#{@league}/signals") |> json_response(200)
+
+      # Nobody in the fixture is on these rosters, so only the flagged show.
+      assert body["week"] == 16
+      assert "8155" in Enum.map(body["players"], & &1["playerId"])
+    end
+
+    test "/signals is a 503 when no usage is stored and none can be fetched", %{
+      conn: conn,
+      sleeper: sleeper
+    } do
+      Bypass.stub(sleeper, "GET", "/state/nfl", &Plug.Conn.resp(&1, 200, ~s({"season":"2026"})))
+      serve_nflverse(sleeper, 404)
+
+      assert %{"errors" => %{"detail" => "no weekly usage" <> _}} =
+               conn |> get(~p"/api/v1/leagues/#{@league}/signals") |> json_response(503)
+    end
+  end
+
+  # The nflverse files from the Sleeper stub's port, since any base URL will do.
+  defp serve_nflverse(bypass, status) do
+    base = "http://localhost:#{bypass.port}"
+    dir = "test/support/fixtures/nflverse"
+
+    for {key, value} <- [
+          ffopportunity_base_url: base,
+          nflverse_base_url: base,
+          player_id_crosswalk_url: base <> "/db_playerids.csv"
+        ] do
+      Application.put_env(:sleeper_player_api, key, value)
+      on_exit(fn -> Application.delete_env(:sleeper_player_api, key) end)
+    end
+
+    for season <- [2025, 2026],
+        path <- ["/ep_weekly_#{season}.csv", "/snap_counts/snap_counts_#{season}.csv"] do
+      file = path |> Path.basename() |> String.replace("2025", "2026")
+
+      Bypass.stub(bypass, "GET", path, fn conn ->
+        Plug.Conn.resp(conn, status, File.read!(Path.join(dir, file)))
+      end)
+    end
+
+    Bypass.stub(bypass, "GET", "/db_playerids.csv", fn conn ->
+      Plug.Conn.resp(conn, 200, File.read!(Path.join(dir, "db_playerids.csv")))
+    end)
   end
 
   describe "GET /api/v1/leagues/:league_id/trade-ideas" do

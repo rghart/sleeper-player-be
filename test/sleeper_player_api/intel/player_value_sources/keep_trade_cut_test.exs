@@ -356,6 +356,14 @@ defmodule SleeperPlayerApi.Intel.PlayerValueSources.KeepTradeCutTest do
     test "a file without the expected headers parses to an empty map" do
       assert PlayerIdCrosswalk.parse("a,b,c\n1,2,3\n") == %{}
     end
+
+    test "reads any id column, and drops NA from the ones that are not numbers" do
+      csv =
+        "mfl_id,gsis_id,sleeper_id,pfr_id\n1,00-0038120,8155,HallBr03\n2,NA,9,NA\n3,00-1,NA,X\n"
+
+      assert PlayerIdCrosswalk.parse(csv, "gsis_id") == %{"00-0038120" => "8155"}
+      assert PlayerIdCrosswalk.parse(csv, "pfr_id") == %{"HallBr03" => "8155"}
+    end
   end
 
   describe "TE premium" do
