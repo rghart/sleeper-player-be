@@ -64,7 +64,9 @@ defmodule SleeperPlayerApi.Intel.DynastyScoreTest do
   end
 
   test "a quarterback is only ever moved down, and only for his age" do
-    assert change("QB", 23, 7000, weeks("1", "QB", 300, 200)) == 0.0
+    assert %{change: 0.0, basis: "price", factors: []} =
+             score("QB", 30, 9000, weeks("1", "QB", 300, 200))
+
     assert change("QB", 37, 7000, weeks("1", "QB", 300, 200)) < -0.1
   end
 

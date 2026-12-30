@@ -58,8 +58,9 @@ defmodule SleeperPlayerApi.Intel.DynastyScore do
 
   `values` is `%{player_id => ktc value}`, `player_info` is
   `Intel.lineup_players/1`'s output and `weeks` the season's stored weeks.
-  A player worth less than `min_value`, with under `min_games` played, or with
-  no known age keeps his KTC value: `basis` is then `"price"`, not `"stats"`.
+  A player worth less than `min_value`, with under `min_games` played, with no
+  known age, or with nothing that counts for him (a quarterback under 32) keeps
+  his KTC value: `basis` is then `"price"`, not `"stats"`.
   """
   @spec score(%{String.t() => number}, map, [map]) :: [map]
   def score(values, player_info, weeks) do
@@ -108,7 +109,11 @@ defmodule SleeperPlayerApi.Intel.DynastyScore do
   end
 
   # Sleeper gives whole years, so on average he is half a year past it.
-  defp figure("age", age, _figures, factor), do: max(age + 0.5, factor[:from] || 0) / 1
+  # Under `from`, his age is not a factor at all.
+  defp figure("age", age, _figures, factor) do
+    if age + 0.5 >= (factor[:from] || 0), do: age + 0.5
+  end
+
   defp figure("workload", _age, figures, _factor), do: figures.season.expected
 
   defp figure("efficiency", _age, figures, _factor),
