@@ -181,6 +181,15 @@ config :sleeper_player_api, SleeperPlayerApi.Intel.UsageSignals,
     sell: %{flags: 1588, before: 17.5, after: 13.2, peers: 14.6, rate: 0.82}
   }
 
+# Matchups (docs/dynasty-engine.md, M6): how many average games a defense's
+# rating is pulled towards zero by. Chosen 2026-12-30 so that the rating is
+# about the size of the difference it makes: at 16, a defense rated +1 at QB or
+# RB gave up 0.97 and 0.99 more in its next game; receivers and tight ends
+# needed 24 (1.01 and 0.85). 2,656 games a position, 2020-2026,
+# priv/calibration/matchup_backtest.py.
+config :sleeper_player_api, SleeperPlayerApi.Intel.Matchups,
+  shrink: %{"QB" => 16, "RB" => 16, "WR" => 24, "TE" => 24}
+
 # Market draft corpus for ADP from real drafts (docs/dynasty-engine.md, M3).
 # Sized 2026-10-01 against the VM: 949MB RAM (~330MB free), 13GB disk free.
 # 1,500 calls is ~5 minutes at the 300/min limiter; at 150 complete drafts
