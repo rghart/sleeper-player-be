@@ -63,6 +63,15 @@ defmodule SleeperPlayerApi.Intel.UsageSignalsTest do
     assert only(Enum.take(cold, 2), 2).flag == nil
   end
 
+  test "reads the weeks in order, however they arrive" do
+    cold = Enum.map(1..4, &week(&1, {60, 0}, {110, 0}))
+    level = Enum.map(5..8, &week(&1, {110, 0}, {110, 0}))
+    player = only(level ++ cold, 8)
+
+    assert player.flag == nil
+    assert Enum.map(player.weeks, & &1.week) == Enum.to_list(1..8)
+  end
+
   test "says nothing about a player who has stopped playing" do
     cold = Enum.map(1..4, &week(&1, {60, 0}, {110, 0}))
 

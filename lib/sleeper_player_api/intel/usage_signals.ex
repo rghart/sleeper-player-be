@@ -20,7 +20,7 @@ defmodule SleeperPlayerApi.Intel.UsageSignals do
   others), so a caller must not present one as a value that will rise. Price
   is `Intel.DynastyScore`'s question.
 
-  Pure. Weeks in (`WeeklyUsage.weeks/2`'s shape, oldest first), one map per
+  Pure. Weeks in (`WeeklyUsage.weeks/2`'s shape, in any order), one map per
   player out. Points are the league's own scoring of the stored stat lines.
   """
 
@@ -56,6 +56,7 @@ defmodule SleeperPlayerApi.Intel.UsageSignals do
     rules = rules()
 
     weeks
+    |> Enum.sort_by(& &1.week)
     |> Enum.group_by(& &1.player_id)
     |> Enum.map(fn {player_id, own} -> player(player_id, own, scoring, through, rules) end)
   end
