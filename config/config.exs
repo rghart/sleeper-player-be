@@ -190,6 +190,51 @@ config :sleeper_player_api, SleeperPlayerApi.Intel.UsageSignals,
 config :sleeper_player_api, SleeperPlayerApi.Intel.Matchups,
   shrink: %{"QB" => 16, "RB" => 16, "WR" => 24, "TE" => 24}
 
+# Dynasty score (docs/dynasty-engine.md, M6): how far each stat moves a KTC
+# value. `typical` is what players at the price have, as c0 + c1*p + c2*p^2
+# with p = ln(value) - 8, and `effect` the change in log price per unit past
+# it. `cap` is the most the sum may move a value, in logs (0.35 is -30%/+42%).
+# A quarterback's age counts from 32, and nothing rates one up: see the module.
+#
+# Fitted 2026-12-30 by priv/calibration/dynasty_backtest.py on 7,931 player
+# prices, 2020-2025, each with its price a year later. `tested` is the same
+# fit on held-out seasons: the share of his value a player kept a year on
+# (median), and how often it rose, by whether this rated him 10% up, 10% down
+# or between.
+config :sleeper_player_api, SleeperPlayerApi.Intel.DynastyScore,
+  min_value: 1500,
+  min_games: 5,
+  cap: 0.35,
+  down_only: ["QB"],
+  fit: %{
+    "QB" => [
+      {"age", %{effect: -0.0630, typical: {33.396, 0.293, -1.624}, from: 32}}
+    ],
+    "RB" => [
+      {"age", %{effect: -0.0396, typical: {25.821, -1.352, 0.139}}},
+      {"workload", %{effect: 0.0154, typical: {9.078, 7.806, 1.672}}},
+      {"efficiency", %{effect: 0.0693, typical: {-0.176, 0.441, 0.555}}},
+      {"snap_trend", %{effect: 0.3469, typical: {0.001, 0.002, 0.013}}}
+    ],
+    "WR" => [
+      {"age", %{effect: -0.0497, typical: {26.108, -0.873, -0.023}}},
+      {"workload", %{effect: 0.0363, typical: {9.335, 6.516, 1.476}}},
+      {"efficiency", %{effect: 0.0499, typical: {-0.152, 0.386, 0.934}}},
+      {"snap_trend", %{effect: 0.5211, typical: {0.005, 0.003, -0.017}}}
+    ],
+    "TE" => [
+      {"age", %{effect: -0.0420, typical: {26.824, -0.493, -0.054}}},
+      {"workload", %{effect: 0.0338, typical: {8.244, 5.904, 1.685}}},
+      {"efficiency", %{effect: 0.0703, typical: {0.063, 0.449, 0.309}}}
+    ]
+  },
+  tested: %{
+    prices: "expert dynasty ranks, 2020-2026",
+    up: %{players: 1389, kept: 0.95, rose: 0.41},
+    same: %{players: 5037, kept: 0.85, rose: 0.27},
+    down: %{players: 1505, kept: 0.72, rose: 0.12}
+  }
+
 # Market draft corpus for ADP from real drafts (docs/dynasty-engine.md, M3).
 # Sized 2026-10-01 against the VM: 949MB RAM (~330MB free), 13GB disk free.
 # 1,500 calls is ~5 minutes at the 300/min limiter; at 150 complete drafts

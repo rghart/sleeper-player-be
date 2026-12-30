@@ -561,6 +561,51 @@ defmodule SleeperPlayerApiWeb.LeagueRankingControllerTest do
     end
   end
 
+  describe "M6: dynasty scores" do
+    setup %{sleeper: sleeper, projections: projections} do
+      for {_roster, players} <- @teams, {pos, id} <- players, do: seed_player(id, pos, age: 23)
+      seed_values(["keeptradecut:sf", "fantasycalc"])
+      stub_sleeper(sleeper)
+      stub_projections(projections)
+      :ok
+    end
+
+    test "/dynasty-scores moves a KTC value and says why", %{conn: conn} do
+      rows =
+        for week <- 1..8 do
+          %{
+            season: 2026,
+            week: week,
+            player_id: "203",
+            position: "WR",
+            team: "DAL",
+            opponent: "NYG",
+            actual: %{"rec" => 20},
+            expected: %{"rec" => 18},
+            target_share: 0.3,
+            carry_share: nil,
+            snap_share: 0.9
+          }
+        end
+
+      {:ok, 8} = WeeklyUsage.replace(2026, rows)
+      body = conn |> get(~p"/api/v1/leagues/#{@league}/dynasty-scores") |> json_response(200)
+
+      assert length(body["players"]) == 12
+      assert body["tested"]["up"]["kept"] > body["tested"]["down"]["kept"]
+
+      receiver = Enum.find(body["players"], &(&1["playerId"] == "203"))
+      assert %{"basis" => "stats", "value" => 6000, "rosterId" => 2, "age" => 23} = receiver
+      assert receiver["change"] > 0
+      assert receiver["score"] > 6000
+      assert Enum.map(receiver["factors"], & &1["id"]) == ~w(age workload efficiency snap_trend)
+
+      # Everyone else has not played, and keeps KTC's number.
+      passer = Enum.find(body["players"], &(&1["playerId"] == "101"))
+      assert %{"basis" => "price", "value" => 9000, "score" => 9000, "factors" => []} = passer
+    end
+  end
+
   # The nflverse files from the Sleeper stub's port, since any base URL will do.
   defp serve_nflverse(bypass, status) do
     base = "http://localhost:#{bypass.port}"
