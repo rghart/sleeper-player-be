@@ -388,6 +388,36 @@ come after that and publish back to the BE as a value source. The research
 pass (JJ Zachariason et al.) is deferred and would feed this phase as cited
 defaults and model features.
 
+### M6: Usage signals from nflverse
+
+Ryan asked for Late Round's way of finding value, built on free data
+(2026-12-30). Three parts, each its own PR: buy and sell flags, matchups, and
+a dynasty score that starts from KTC.
+
+**Flags.** Expected points price a player's targets and carries at what an
+average player makes of them. Over about four games the gap to what he scored
+is mostly luck, so real volume without the points is a buy and points past the
+volume are a sell.
+
+- **Data:** ffopportunity's weekly expected points and nflverse's snap counts,
+  one row per player-week in `player_weeks` (about 5,000 rows a season), kept
+  under Sleeper's scoring keys so each league scores its own.
+  `Tasks.RefreshWeeklyUsage` replaces the season nightly at 11:00 UTC, and
+  fetches it on first request after a deploy.
+- **Join:** by `gsis_id` through the DynastyProcess crosswalk. On 2026-12-30,
+  4,660 of 4,681 player-weeks joined, and every player with 50 or more
+  expected points.
+- **Module and endpoint:** `Intel.UsageSignals`, pure, behind
+  `GET /api/v1/leagues/:id/signals`. The response carries the rules, how the
+  flags did in past seasons (`tested`) and each player's last eight weeks.
+- **Tested** on 2020-2026 (`priv/calibration/usage_backtest.py`): 966 buys
+  went from 9.9 points a game to 11.6 over the next four, against 9.7 for
+  players who had scored the same without the volume. 1,588 sells went from
+  17.5 to 13.2, against 14.6. Buys were right 61% of the time, sells 82%.
+- **They call points, not price.** Buys did not go on to gain market value.
+  Players who beat their workload on yards and catches held their value
+  better than others, so in dynasty a `sell` is not by itself a reason to sell.
+
 ## Known format gaps
 
 - **FantasyCalc `numQbs` caps at 2.** 3 or more starting QBs prices as
