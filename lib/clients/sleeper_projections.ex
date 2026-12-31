@@ -1,6 +1,6 @@
 defmodule SleeperPlayerApi.Client.SleeperProjections do
   @moduledoc """
-  Sleeper's projections service. Unofficial and keyless like the rest of
+  Sleeper's projections and schedule service. Unofficial and keyless like the rest of
   Sleeper's API, but on a different host (`api.sleeper.com`, not
   `api.sleeper.app/v1`), which is why it is not a path on
   `SleeperPlayerApi.Client.Sleeper`.
@@ -42,9 +42,19 @@ defmodule SleeperPlayerApi.Client.SleeperProjections do
     query =
       URI.encode_query([season_type: "regular"] ++ Enum.map(@positions, &{"position[]", &1}))
 
+    get_list("/projections/nfl/#{season}?#{query}")
+  end
+
+  @doc """
+  The regular season's games: `"week"`, `"home"`, `"away"` and a live
+  `"status"` (`pre_game` until kickoff). Same errors as `season/1`.
+  """
+  def schedule(season), do: get_list("/schedule/nfl/regular/#{season}")
+
+  defp get_list(path) do
     RateLimiter.throttle()
 
-    case get("/projections/nfl/#{season}?#{query}") do
+    case get(path) do
       {:ok, %HTTPoison.Response{status_code: status, body: body}} when status in 200..299 ->
         case Jason.decode(body) do
           {:ok, rows} when is_list(rows) -> {:ok, rows}

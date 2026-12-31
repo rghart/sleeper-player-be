@@ -513,6 +513,54 @@ defmodule SleeperPlayerApiWeb.LeagueRankingControllerTest do
     end
   end
 
+  describe "M6: matchups" do
+    setup %{sleeper: sleeper, projections: projections} do
+      seed_players()
+      seed_values(["keeptradecut:sf", "fantasycalc"])
+      stub_sleeper(sleeper)
+      stub_projections(projections)
+      seed_weeks()
+      :ok
+    end
+
+    test "/matchups rates defenses by position, with the games still to play", %{
+      conn: conn,
+      projections: projections
+    } do
+      Bypass.stub(projections, "GET", "/schedule/nfl/regular/2026", fn conn ->
+        game = %{"week" => 17, "home" => "DAL", "away" => "NYG", "status" => "pre_game"}
+        Plug.Conn.resp(conn, 200, Jason.encode!([game]))
+      end)
+
+      body = conn |> get(~p"/api/v1/leagues/#{@league}/matchups") |> json_response(200)
+
+      assert %{"season" => 2026, "week" => 16, "missing" => []} = body
+      assert Enum.map(body["defenses"], & &1["team"]) == ~w(LAR NE NYG)
+
+      # San Francisco's receivers caught 14 a game on the Rams.
+      rams = hd(body["defenses"])
+      assert rams["games"] == 4
+      assert %{"rank" => 1, "allowed" => 14.0} = rams["ratings"]["WR"]
+
+      assert body["upcoming"]["DAL"] == [%{"week" => 17, "opponent" => "NYG", "home" => true}]
+    end
+
+    test "/matchups still rates without a schedule, and says so", %{
+      conn: conn,
+      projections: projections
+    } do
+      Bypass.stub(projections, "GET", "/schedule/nfl/regular/2026", fn conn ->
+        Plug.Conn.resp(conn, 500, "")
+      end)
+
+      body = conn |> get(~p"/api/v1/leagues/#{@league}/matchups") |> json_response(200)
+
+      assert body["upcoming"] == %{}
+      assert [%{"id" => "schedule"}] = body["missing"]
+      assert length(body["defenses"]) == 3
+    end
+  end
+
   # The nflverse files from the Sleeper stub's port, since any base URL will do.
   defp serve_nflverse(bypass, status) do
     base = "http://localhost:#{bypass.port}"

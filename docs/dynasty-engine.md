@@ -418,6 +418,19 @@ volume are a sell.
   Players who beat their workload on yards and catches held their value
   better than others, so in dynasty a `sell` is not by itself a reason to sell.
 
+**Matchups.** `Intel.Matchups` behind `GET /api/v1/leagues/:id/matchups`: what
+each defense gives up to a position group against average, with the offenses
+it has faced fitted alongside and taken out.
+
+- **Schedule:** each team's remaining games come from Sleeper's season
+  schedule, cached with the market values.
+- **Tested** on 10,624 position-group games, weeks 5-17 of 2020-2026
+  (`priv/calibration/matchup_backtest.py`). The effect is real and small. The
+  easiest fifth of matchups was worth +0.7 to +2.3 to a whole position group
+  and the hardest -0.9 to -2.3, so it settles close calls and no more.
+- **No recent-form rating:** the last five games predicted the next one worse
+  than the season did, at every position.
+
 ## Known format gaps
 
 - **FantasyCalc `numQbs` caps at 2.** 3 or more starting QBs prices as
