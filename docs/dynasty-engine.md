@@ -431,6 +431,28 @@ it has faced fitted alongside and taken out.
 - **No recent-form rating:** the last five games predicted the next one worse
   than the season did, at every position.
 
+**Dynasty score.** `Intel.DynastyScore` behind
+`GET /api/v1/leagues/:id/dynasty-scores`: KTC's value, moved by at most 30%
+down or 42% up by what predicts its next year.
+
+- **Method:** each stat was tried against price alone, then against price and
+  age, on seasons the fit had not seen (`priv/calibration/dynasty_backtest.py`,
+  7,931 prices from 2020 to 2025). It had to beat both to be used.
+- **What earned a place:** age everywhere; workload and yards-and-catches
+  efficiency for RB, WR and TE; snap trend for RB and WR. Together they
+  explain 16% of what price alone does not at WR, 10% at TE, 9% at RB and 6%
+  (age only) at QB.
+- **What did not:** touchdown luck, at any position. Every quarterback stat.
+  Target share, which workload already covers.
+- **Result:** players rated up 10% or more kept 95% of their value a year
+  later, those rated down 72%, everyone else 85%. The order held in all six
+  seasons.
+- **Fitted on expert ranks, not KTC.** KTC's history starts in March 2023,
+  too short to hold seasons out of. The script's `--ktc` option checks the
+  same fit against it.
+- **Not included:** rookies before their fifth game and anyone under 1,500
+  keep KTC's value, and the response says so per player (`basis`).
+
 ## Known format gaps
 
 - **FantasyCalc `numQbs` caps at 2.** 3 or more starting QBs prices as
