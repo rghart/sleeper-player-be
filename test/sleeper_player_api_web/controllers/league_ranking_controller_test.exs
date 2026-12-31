@@ -127,7 +127,7 @@ defmodule SleeperPlayerApiWeb.LeagueRankingControllerTest do
         "status" => "in_season",
         "total_rosters" => 12,
         "roster_positions" => ["QB", "RB", "WR", "TE", "SUPER_FLEX", "BN"],
-        "scoring_settings" => %{"rec" => 1.0, "rec_yd" => 0.1},
+        "scoring_settings" => %{"rec" => 1.0, "rec_yd" => 0.1, "rush_yd" => 0.1, "rush_td" => 6.0},
         "settings" => %{"type" => 2, "draft_rounds" => 2, "playoff_week_start" => 15}
       },
       overrides
